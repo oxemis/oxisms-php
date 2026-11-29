@@ -3,18 +3,20 @@
 namespace Oxemis\OxiSms\Objects;
 
 use DateTime;
-use stdClass;
+use DateTimeInterface;
+use DateTimeZone;
 
 /**
- * This class is used to help developpers.
- * It is mapped with the JSON returned by the API.
+ * Your OxiSMS account, as returned by GET /user (https://api.oxisms.com/doc/#/user).
  */
 class User extends ApiObject
 {
 
-    private string $companyName;
-    private int $credits = 0;
+    private string $companyName = "";
+    private float $credits = 0.0;
     private ?DateTime $creditsValidBefore = null;
+
+    /** @var list<array{Country: string|null, CountryCode: mixed, Cost: float|null}> */
     private array $rates = [];
 
     /**
@@ -27,28 +29,43 @@ class User extends ApiObject
         return $this->companyName;
     }
 
-    protected function setCompanyName(string $companyName): void
+    protected function setCompanyName(mixed $companyName): void
     {
-        $this->companyName = $companyName;
+        $this->companyName = self::toStr($companyName);
     }
 
     /**
-     * Number of remaining on demand credits.
+     * Number of remaining credits, as an integer (decimals are dropped: use getCreditsAmount()
+     * for the exact balance).
      *
      * @return int
      */
     public function getCredits(): int
     {
-        return $this->credits;
-    }
-
-    protected function setCredits(int $credits): void
-    {
-        $this->credits = $credits;
+        return (int)$this->credits;
     }
 
     /**
-     * Expiration date of the remaining credit.
+     * Exact number of remaining credits (may have decimals: some destinations cost 1.5 credits).
+     *
+     * @return float
+     */
+    public function getCreditsAmount(): float
+    {
+        return $this->credits;
+    }
+
+    protected function setCredits(mixed $credits): void
+    {
+        $this->credits = self::toFloat($credits);
+    }
+
+    /**
+     * Last day of validity of your credits, INCLUDED (this day at 0:00, Paris time), or null if
+     * your credits do not expire.
+     *
+     * Your credits can still be used during that whole day. To check whether they are still valid,
+     * use isCreditsValidOn() rather than comparing this date with the current time.
      *
      * @return DateTime|null
      */
@@ -57,39 +74,79 @@ class User extends ApiObject
         return $this->creditsValidBefore;
     }
 
-    protected function setCreditsValidBefore(string $creditsValidBefore): void
+    protected function setCreditsValidBefore(mixed $creditsValidBefore): void
     {
-        $this->creditsValidBefore = new DateTime($creditsValidBefore);
+        $this->creditsValidBefore = self::toParisDay($creditsValidBefore);
     }
 
     /**
-     * List of rates. Each item as 3 properties :
-     * - "Country" --> Name of the destination
-     * - "CountryCode" --> Cuntry code
-     * - "Cost" --> Cost (in credits) of each message sent to this destination.
+     * True if the credits can be used on the given day (today by default), the last day of
+     * validity included. Days are compared in Paris time.
      *
-     * @return array
+     * @param DateTimeInterface|null $date
+     * @return bool
+     */
+    public function isCreditsValidOn(?DateTimeInterface $date = null): bool
+    {
+        if (is_null($this->creditsValidBefore)) {
+            return true;
+        }
+        $paris = new DateTimeZone(self::API_TIMEZONE);
+        $day = DateTime::createFromInterface($date ?? new DateTime())->setTimezone($paris)->format("Y-m-d");
+        return $day <= $this->creditsValidBefore->format("Y-m-d");
+    }
+
+    /**
+     * List of rates. Each item has 3 keys:
+     * - "Country"     => name of the destination (e.g. "Belgium");
+     * - "CountryCode" => international dialing code (e.g. 32);
+     * - "Cost"        => cost (in credits) of each SMS sent to this destination (e.g. 1.7).
+     *
+     * @return list<array{Country: string|null, CountryCode: mixed, Cost: float|null}>
      */
     public function getRates(): array
     {
         return $this->rates;
     }
 
-    protected function setRates(array $rates): void
+    /**
+     * @param mixed $rates
+     */
+    protected function setRates(mixed $rates): void
     {
-        $this->rates = $rates;
+        $list = [];
+        if (is_array($rates)) {
+            foreach ($rates as $rate) {
+                $rate = self::toAssocArray($rate);
+                if (is_null($rate)) {
+                    continue;
+                }
+                $rate = array_change_key_case($rate, CASE_LOWER);
+                $list[] = [
+                    "Country" => self::toNullableStr($rate["country"] ?? null),
+                    "CountryCode" => $rate["countrycode"] ?? null,
+                    "Cost" => self::toNullableFloat($rate["cost"] ?? null),
+                ];
+            }
+        }
+        $this->rates = $list;
     }
 
-    /** Mapping can't be done automatically cause the JSON structure has a sub part "ResultDetails" */
-    protected function myMapFromStdClass(stdClass $object)
+    /**
+     * Cost (in credits) of one SMS sent to this international dialing code (e.g. 33 or "33"),
+     * or null if the destination is not covered.
+     *
+     * @param int|string $countryCode
+     * @return float|null
+     */
+    public function getRateForCountryCode(int|string $countryCode): ?float
     {
-
-        $list = [];
-        foreach ($object->Rates as $rate) {
-            $list[] = ["Country" => $rate->Country, "CountryCode" => $rate->CountryCode, "Cost" => $rate->Cost];
+        foreach ($this->rates as $rate) {
+            if (is_scalar($rate["CountryCode"]) && ltrim((string)$rate["CountryCode"], "+") === ltrim((string)$countryCode, "+")) {
+                return $rate["Cost"];
+            }
         }
-        $this->setRates($list);
-
+        return null;
     }
 
 }
