@@ -1,0 +1,10 @@
+parameters:
+    level: max
+    # Lowest and highest PHP versions supported by the library (composer.json: "php": ">=8.1")
+    phpVersion:
+        min: 80100
+        max: 80599
+    paths:
+        - src
+        - tests
+    tmpDir: .phpstan.cache

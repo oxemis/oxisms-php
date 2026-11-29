@@ -2,106 +2,94 @@
 
 namespace Oxemis\OxiSms\Components;
 
-use GuzzleHttp\Client as GuzzleClient;
-use GuzzleHttp\Exception\GuzzleException;
+use DateTimeInterface;
+use Oxemis\OxiSms\Http\ApiResponse;
+use Oxemis\OxiSms\Http\Transport;
 use Oxemis\OxiSms\OxiSmsClient;
 use Oxemis\OxiSms\OxiSmsException;
 
 /**
- * Base class
+ * Base class of the *API components. All the components of a client share its HTTP client.
  */
 abstract class Component
 {
 
-    private GuzzleClient $guzzleClient;
-    private string $baseUrl;
+    private Transport $transport;
 
     /**
      * @param OxiSmsClient $apiClient
      */
     public function __construct(OxiSmsClient $apiClient)
     {
-        $this->guzzleClient = new GuzzleClient([
-                'headers' => [
-                    'user-agent' => $apiClient->getUserAgent(),
-                    'authorization' => $apiClient->getAuth()
-                ],
-            ]);
-        $this->baseUrl = $apiClient->getBaseURL();
+        $this->transport = $apiClient->getTransport();
     }
 
     /**
+     * Run a request and return the decoded JSON answer.
+     *
      * @param string $verb HTTP Verb (GET POST DELETE...)
      * @param string $route Subroute of the component (/user for example)
-     * @param array|null $parameters HTTP query parameters
-     * @return mixed                    Object, Array, Null (for 204) - Please check the API documentation
+     * @param array<string, scalar|null>|null $parameters HTTP query parameters
+     * @param string|null $body Raw body of the request (sent as JSON)
+     * @return mixed Object (stdClass), array, scalar, or null for "204 No Content"
      * @throws OxiSmsException
      */
     protected function request(string $verb, string $route, ?array $parameters = null, ?string $body = null)
     {
+        return $this->transport->request($verb, $route, $parameters ?? [], $body, is_null($body) ? null : "application/json")->json();
+    }
 
-        // Build the query
-        $params = [];
-        if (!is_null($parameters)) {
-            $params["query"] = $parameters;
+    /**
+     * Run a request and return the whole answer (status, headers, raw body).
+     *
+     * @param array<string, scalar|null> $query
+     * @throws OxiSmsException
+     */
+    protected function call(string $verb, string $route, array $query = []): ApiResponse
+    {
+        return $this->transport->request($verb, $route, $query);
+    }
+
+    /**
+     * Run a request with a JSON body and return the whole answer.
+     *
+     * @param array<string, scalar|null> $query
+     * @throws OxiSmsException
+     */
+    protected function callJson(string $verb, string $route, mixed $payload, array $query = []): ApiResponse
+    {
+        return $this->transport->requestJson($verb, $route, $payload, $query);
+    }
+
+    /**
+     * Date as sent to the API (RFC 3339, e.g. "2026-11-01T00:00:00+01:00"), or null.
+     */
+    protected static function formatDate(?DateTimeInterface $date): ?string
+    {
+        return is_null($date) ? null : $date->format(DateTimeInterface::RFC3339);
+    }
+
+    /**
+     * Phone numbers given as an array or as a string separated by ';', cleaned.
+     *
+     * @param array<mixed>|string $phoneNumbers
+     * @return list<string>
+     */
+    protected static function phoneNumberList(array|string $phoneNumbers): array
+    {
+        if (is_string($phoneNumbers)) {
+            $phoneNumbers = explode(";", $phoneNumbers);
         }
-        if (!is_null($body)) {
-            $params["body"] = $body;
-        }
-
-        try {
-
-            // Make request
-            $res = $this->guzzleClient->request($verb, $this->baseUrl . $route, $params);
-
-            if (($res->getStatusCode() < 200) or ($res->getStatusCode() > 299)) {
-                throw new OxiSmsException($res->getBody(), $res->getStatusCode());
+        $list = [];
+        foreach ($phoneNumbers as $phoneNumber) {
+            if (is_scalar($phoneNumber)) {
+                $phoneNumber = trim((string)$phoneNumber);
+                if ($phoneNumber !== "") {
+                    $list[] = $phoneNumber;
+                }
             }
-
-        } catch (GuzzleException $e) {
-
-            // Exception catched, we get the response
-            $response = $e->getResponse();
-            $responseBodyAsString = $response->getBody()->getContents();
-
-            // Try to convert it in JSON
-            $responseBodyAsJSON = json_decode($responseBodyAsString);
-
-            if ((!$responseBodyAsJSON) || (!property_exists($responseBodyAsJSON,
-                    "Code")) || (!property_exists($responseBodyAsJSON, "Message"))) {
-
-                // Unkown error - Invalid JSON or JSON without API Exception Properties (code + message)
-                throw new OxiSmsException($e->getMessage(), $e->getCode());
-
-            } else {
-
-                // Error sent by the api (JSON)
-                throw new OxiSmsException($responseBodyAsJSON->Message, $responseBodyAsJSON->Code);
-
-            }
-
         }
-
-        // We got the result
-        if ($res->getStatusCode() == 204) {
-
-            // No data, result is null
-            $return = null;
-
-        } else {
-
-            // Déconding the JSON
-            $return = json_decode((string)$res->getBody());
-
-            if (!$return) {
-                // Invalid JSON
-                throw new OxiSmsException("Invalid JSON answer from API : " . $res->getBody(), 666);
-            }
-
-        }
-
-        return $return;
-
+        return $list;
     }
 
 }

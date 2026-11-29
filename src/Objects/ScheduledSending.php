@@ -5,21 +5,26 @@ namespace Oxemis\OxiSms\Objects;
 use DateTime;
 
 /**
- * This class is used to help developpers.
- * It is mapped with the JSON returned by the API.
+ * A sending scheduled for later, as returned by GET /scheduled
+ * (https://api.oxisms.com/doc/#/send/get_scheduled).
  */
 class ScheduledSending extends ApiObject
 {
 
-    private string $sendingId;
-    private DateTime $scheduledDateTime;
-    private int $nbSMS;
-    private float $cost;
-    private string $message;
-    private string $campaign;
+    private string $sendingId = "";
+    private ?DateTime $scheduledDateTime = null;
+    private int $nbSMS = 0;
+    private float $cost = 0.0;
+    private string $message = "";
+    private string $campaign = "";
+
+    public function __construct()
+    {
+        parent::__construct();
+    }
 
     /**
-     * Get the internal ID of the sending.
+     * Get the internal ID of the sending (to cancel it with SendAPI::deleteScheduled()).
      *
      * @return string
      */
@@ -28,28 +33,28 @@ class ScheduledSending extends ApiObject
         return $this->sendingId;
     }
 
-    protected function setSendingId(string $sendingId): void
+    protected function setSendingId(mixed $sendingId): void
     {
-        $this->sendingId = $sendingId;
+        $this->sendingId = self::toStr($sendingId);
     }
 
     /**
-     * Get the scheduled date and time.
+     * Get the scheduled date and time (null if the API did not give it).
      *
-     * @return DateTime
+     * @return DateTime|null
      */
-    public function getScheduledDateTime(): DateTime
+    public function getScheduledDateTime(): ?DateTime
     {
         return $this->scheduledDateTime;
     }
 
-    protected function setScheduledDateTime(string $scheduledDateTime): void
+    protected function setScheduledDateTime(mixed $scheduledDateTime): void
     {
-        $this->scheduledDateTime = new DateTime($scheduledDateTime);
+        $this->scheduledDateTime = self::toDateTime($scheduledDateTime);
     }
 
     /**
-     * Get the number of recipients.
+     * Get the number of messages (recipients).
      *
      * @return int
      */
@@ -58,13 +63,13 @@ class ScheduledSending extends ApiObject
         return $this->nbSMS;
     }
 
-    protected function setNbSMS(int $nbSMS): void
+    protected function setNbSMS(mixed $nbSMS): void
     {
-        $this->nbSMS = $nbSMS;
+        $this->nbSMS = self::toInt($nbSMS);
     }
 
     /**
-     * Get the total cost of the sending.
+     * Get the total cost of the sending, in credits (given back if you cancel it).
      *
      * @return float
      */
@@ -73,13 +78,13 @@ class ScheduledSending extends ApiObject
         return $this->cost;
     }
 
-    protected function setCost(float $cost): void
+    protected function setCost(mixed $cost): void
     {
-        $this->cost = $cost;
+        $this->cost = self::toFloat($cost);
     }
 
     /**
-     * Get the message that will be sent.
+     * Get the message that will be sent (for a customized message, one of the messages).
      *
      * @return string
      */
@@ -88,13 +93,13 @@ class ScheduledSending extends ApiObject
         return $this->message;
     }
 
-    protected function setMessage(string $message): void
+    protected function setMessage(mixed $message): void
     {
-        $this->message = $message;
+        $this->message = self::toStr($message);
     }
 
     /**
-     * Get the name of the campaign associated with the sending.
+     * Get the name of the campaign associated with the sending (empty if none was given).
      *
      * @return string
      */
@@ -103,9 +108,9 @@ class ScheduledSending extends ApiObject
         return $this->campaign;
     }
 
-    protected function setCampaign(string $campaign): void
+    protected function setCampaign(mixed $campaign): void
     {
-        $this->campaign = $campaign;
+        $this->campaign = self::toStr($campaign);
     }
 
 }
